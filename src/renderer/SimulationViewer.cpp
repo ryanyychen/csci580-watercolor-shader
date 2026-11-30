@@ -54,6 +54,10 @@ void runSimulationViewer(GLFWwindow *window, bool smokeTest,
     DisplayTexture texture;
     bool paused = false;
     bool dirty = true;
+    // what a click on the paper paints: -1 clean water, otherwise the pigment with this index in simPigments()
+    int clickPaints = -1;
+    // radius in cells of the drop or stroke that a click paints
+    float clickRadius = 20.0f;
     float speed = 1.0f;
     double previousTime = glfwGetTime();
     int frames = 0;
@@ -153,7 +157,18 @@ void runSimulationViewer(GLFWwindow *window, bool smokeTest,
                 dampCells++;
         }
         ImGui::Text("Wet cells %d | Damp cells %d", wetCells, dampCells);
-        ImGui::TextWrapped("Click on the paper to drop clean water.");
+        ImGui::TextUnformatted("Click on the paper paints:");
+        ImGui::SameLine();
+        ImGui::RadioButton("Water", &clickPaints, -1);
+        ImGui::SameLine();
+        ImGui::RadioButton("Blue", &clickPaints, 0);
+        ImGui::SameLine();
+        ImGui::RadioButton("Yellow", &clickPaints, 1);
+        ImGui::SameLine();
+        ImGui::RadioButton("Rose", &clickPaints, 2);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(160.0f);
+        ImGui::SliderFloat("Size", &clickRadius, 8.0f, 40.0f, "%.0f cells");
         if (save)
         {
             try
@@ -176,15 +191,26 @@ void runSimulationViewer(GLFWwindow *window, bool smokeTest,
                       ImVec2(0, 1), ImVec2(1, 0));
         if (ImGui::IsItemClicked())
         {
-            // A drop of clean water where the paper was clicked, to show backruns on damp paint
-            // and rings on dry paint.
-            const float dropRadius = 16.0f;
-            const float dropWater = 2.0f;
             const ImVec2 corner = ImGui::GetItemRectMin();
             const ImVec2 mouse = ImGui::GetMousePos();
             const float x = (mouse.x - corner.x) / side * sim.width;
             const float y = (1.0f - (mouse.y - corner.y) / side) * sim.height;
-            sim.paintCircle(x, y, dropRadius, dropWater, 0.0f);
+            if (clickPaints < 0)
+            {
+                // A drop of clean water where the paper was clicked, to show backruns on damp paint
+                // and rings on dry paint.
+                const float dropWater = 2.0f;
+                sim.paintCircle(x, y, clickRadius, dropWater, 0.0f);
+            }
+            else
+            {
+                // A stroke of the chosen pigment: over wet paint the pigments flow into each other,
+                // over dry paint the stroke keeps its edge, as in glazing.
+                // The stroke has the water and pigment of the initial circle.
+                const float strokeWater = 1.0f;
+                const float strokePigment = 0.5f;
+                sim.paintCircle(x, y, clickRadius, strokeWater, strokePigment, clickPaints);
+            }
             dirty = true;
         }
         ImGui::End();

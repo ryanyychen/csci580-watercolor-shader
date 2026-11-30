@@ -116,9 +116,14 @@ aspect ratio, using the same pigment colors as the saved images.
 - **R / Reset** restores the initial circle on the same paper.
 - **Playback speed** ranges from 0.1× to 4×; the default is 10 solver steps per second.
 - **S / Save** writes the current paper image to `screenshots/sim/current.ppm`.
-- **Click on the paper** drops clean water there. The panel shows how many cells are wet and
-  damp, so the drop can be timed: on damp paint the water spreads into the paper around it with
-  an irregular edge (a backrun), on dry paint it stays inside the drop and leaves a ring.
+- **Click on the paper** paints what is selected in the panel: water, blue, yellow, or rose.
+  The Size slider sets the radius of the drop or stroke.
+  - A drop of clean water: the panel shows how many cells are wet and damp, so the drop can be
+    timed. On damp paint the water spreads into the paper around it with an irregular edge
+    (a backrun), on dry paint it stays inside the drop and leaves a ring.
+  - A stroke of pigment: over wet paint the pigments flow into each other and mix, blue and
+    yellow to green, rose and yellow to orange, blue and rose to violet. Over dry paint the
+    new stroke keeps its edge, as in glazing.
 - **Esc** closes the viewer.
 
 A fixed-step accumulator decouples solver updates from rendering. One solver step
@@ -141,7 +146,7 @@ WatercolorSim.cpp         Generate paper heights and paint an initial wet circle
                            updateVelocities → relaxDivergence → flowOutward
                            → movePigment → moveWaterOnPaper → transferPigment
                            → absorbWater → diffuseWater → evaporateWater
-KubelkaMunk.cpp           Convert pigment amounts to French Ultramarine over paper.
+KubelkaMunk.cpp           Convert the pigment amounts of each cell to their mixed color over paper.
 Image_Output.cpp         Save paper.ppm, wet.ppm, and step images in screenshots/sim/.
 ```
 
@@ -159,11 +164,20 @@ with the flow. `absorbWater` lets the paper soak it up, `diffuseWater` spreads t
 inside the paper to neighboring cells that are not dry, and `evaporateWater` dries both.
 A cell is wet while water stands on it, damp while only its paper holds water, and dry
 after that. Pigment moves only in wet cells, so the picture settles as the paper dries,
-about 26 seconds after the stroke at normal playback speed.
+about 28 seconds after the stroke at normal playback speed.
 
 Curtis et al. (1997) does not keep track of the amount of water on the paper and has no
 drying step, so those parts are our own, and the values of the water parameters were chosen
-by testing. The simulation still uses a single pigment.
+by testing.
+
+The simulation has three pigments of Curtis et al. (1997): Cerulean Blue, Hansa Yellow, and
+Quinacridone Rose (`simPigments()`, which can list more of them). Each pigment has its own
+amounts in the water and on the paper, settles with its own density, staining, and
+granulation from that publication, and all of them move with the same water. The color of a
+cell is the Kubelka-Munk color of its pigments mixed in one layer (`layerFromMix`). This
+uses the RGB version of the color model, because the measured version takes too long to
+compute for every cell in every frame. A stroke over dry paint lifts a little of the pigment
+under it and is drawn as a mix as well, not as a separate layer on top.
 
 Connecting this simulation to the model still requires a surface mapping (such as
 a UV atlas), seam-aware transport and surface distances, expanding water coverage,
