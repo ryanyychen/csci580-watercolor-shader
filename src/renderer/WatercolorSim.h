@@ -3,6 +3,18 @@
 #include <string>
 #include <vector>
 
+// a pigment the simulation can paint with
+struct SimPigment
+{
+    std::string name;  // its name in curtisPalette() in KubelkaMunk.h, which gives its color
+    float density;     // how fast the pigment settles on the paper and is lifted again
+    float staining;    // how much settled pigment resists being lifted
+    float granulation; // how much more pigment settles in the low parts of the paper
+};
+
+// returns the pigments the simulation can paint with: Cerulean Blue, Hansa Yellow, and Quinacridone Rose
+const std::vector<SimPigment> &simPigments();
+
 // 2D paper grid for the physical watercolor simulation (Curtis et al. 1997)
 // cell (i, j) is stored at [j * width + i], bottom row first
 class WatercolorSim
@@ -11,7 +23,10 @@ class WatercolorSim
     WatercolorSim(int w, int h);
 
     void makePaper();
-    void paintCircle(float centerX, float centerY, float radius, float water, float pigment);
+    // paints a circle with the given amounts of water and of one pigment
+    // pigmentIndex is the index of that pigment in simPigments()
+    // throws std::out_of_range if simPigments() has no pigment with this index
+    void paintCircle(float centerX, float centerY, float radius, float water, float pigment, int pigmentIndex = 0);
     void saveImage(const std::string &filename);
     std::vector<Pixel> imagePixels() const;
     void saveDebugImages(const std::string &folder);
@@ -35,8 +50,11 @@ class WatercolorSim
     std::vector<float> paperHeight;  // h
     std::vector<int> wetMask;        // M
     std::vector<float> pressure;     // p
-    std::vector<float> pigmentWater; // g, pigment floating in the water
-    std::vector<float> pigmentPaper; // d, pigment settled on the paper
+    // amounts of every pigment in every cell: [p][k] is pigment p of simPigments() in cell k
+    std::vector<std::vector<float>> pigmentWater; // g, pigment floating in the water
+    std::vector<std::vector<float>> pigmentPaper; // d, pigment settled on the paper
+    // whether pigment p has been painted, step() skips the pigments that have not
+    std::vector<bool> pigmentIsPainted;
 
     // water in a cell
     // a stroke puts water on top of the paper (waterOnPaper), where it flows and carries pigment
@@ -61,6 +79,8 @@ class WatercolorSim
     float maxSpeed();
     // moves an amount kept per cell, such as pigmentWater, along with the water flow
     void carryWithFlow(std::vector<float> &amount);
+    // lets one pigment settle from the water onto the paper and lifts some of it back into the water
+    void settleAndLift(std::vector<float> &inWater, std::vector<float> &onPaper, const SimPigment &pigment);
     // c, the most water the paper of cell k can soak up
     float waterCapacity(int k) const;
     // whether waterInPaper of cell k is above the share wetThreshold of its waterCapacity

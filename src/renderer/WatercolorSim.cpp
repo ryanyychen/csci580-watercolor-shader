@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <stdexcept>
 #include <glm/glm.hpp>
 
 // waterCapacity goes from minWaterCapacity where the paper is lowest to maxWaterCapacity where it is highest
@@ -19,6 +20,18 @@ const float maxWaterCapacity = 1.0f; // chosen by testing
 // the threshold is from Curtis et al. (1997), which gives no value for it
 const float wetThreshold = 0.8f; // chosen by testing
 
+const std::vector<SimPigment> &simPigments()
+{
+    // three of the 12 pigments of Curtis et al. (1997), with their density, staining, and granulation
+    // any two of them mix to a clear color: green, orange, or violet
+    static const std::vector<SimPigment> pigments = {
+        {"Cerulean Blue", 0.01f, 1.0f, 0.31f},
+        {"Hansa Yellow", 0.06f, 1.0f, 0.08f},
+        {"Quinacridone Rose", 0.02f, 5.5f, 0.81f},
+    };
+    return pigments;
+}
+
 WatercolorSim::WatercolorSim(int w, int h)
 {
     width = w;
@@ -28,8 +41,10 @@ WatercolorSim::WatercolorSim(int w, int h)
     paperHeight.assign(size, 0.0f);
     wetMask.assign(size, 0);
     pressure.assign(size, 0.0f);
-    pigmentWater.assign(size, 0.0f);
-    pigmentPaper.assign(size, 0.0f);
+    const size_t pigmentCount = simPigments().size();
+    pigmentWater.assign(pigmentCount, std::vector<float>(size, 0.0f));
+    pigmentPaper.assign(pigmentCount, std::vector<float>(size, 0.0f));
+    pigmentIsPainted.assign(pigmentCount, false);
     waterOnPaper.assign(size, 0.0f);
     waterInPaper.assign(size, 0.0f);
     u.assign((width + 1) * height, 0.0f);
@@ -51,9 +66,14 @@ void WatercolorSim::makePaper()
     free(paper);
 }
 
-void WatercolorSim::paintCircle(float centerX, float centerY, float radius, float water,
-                                float pigment)
+void WatercolorSim::paintCircle(float centerX, float centerY, float radius, float water, float pigment,
+                                int pigmentIndex)
 {
+    if (pigmentIndex < 0 || pigmentIndex >= static_cast<int>(simPigments().size()))
+        throw std::out_of_range("paintCircle: simPigments() has no pigment with this index");
+    if (pigment > 0.0f)
+        pigmentIsPainted[pigmentIndex] = true;
+
     for (int j = 0; j < height; j++)
     {
         for (int i = 0; i < width; i++)
@@ -66,7 +86,9 @@ void WatercolorSim::paintCircle(float centerX, float centerY, float radius, floa
             int k = j * width + i;
             wetMask[k] = 1;
             pressure[k] += water;
-            pigmentWater[k] = std::min(1.0f, pigmentWater[k] + pigment);
+            // a stroke fills the water with its pigment up to 1, a drop of clean water leaves the pigments as they are
+            if (pigment > 0.0f)
+                pigmentWater[pigmentIndex][k] = std::min(1.0f, pigmentWater[pigmentIndex][k] + pigment);
             // pressure makes the water flow, waterOnPaper is how much of it there is
             waterOnPaper[k] += water;
         }
@@ -77,7 +99,10 @@ std::vector<Pixel> WatercolorSim::imagePixels() const
 {
     std::vector<Pixel> pixels(width * height);
     glm::vec3 paperColor(0.96f, 0.94f, 0.88f);
-    Pigment pigment = pigmentFromName("French Ultramarine");
+    const size_t pigmentCount = simPigments().size();
+    std::vector<Pigment> pigments;
+    for (const SimPigment &simPigment : simPigments())
+        pigments.push_back(pigmentFromName(simPigment.name));
 
     for (int k = 0; k < width * height; k++)
     {
@@ -85,9 +110,15 @@ std::vector<Pixel> WatercolorSim::imagePixels() const
         // paper that holds water is darker: by 10% while water stands on it, and by less as the water in it evaporates
         float wetness = waterOnPaper[k] > 0.0f ? 1.0f : waterInPaper[k] / waterCapacity(k);
         paper *= 1.0f - 0.1f * wetness;
-        // one layer of pigment over the paper, thickness = floating + settled pigment
-        float thickness = pigmentWater[k] + pigmentPaper[k];
-        glm::vec3 color = colorFromLayers({{pigment, thickness}}, paper);
+        // all pigments of the cell mixed in one layer over the paper, the amount of each = floating + settled pigment
+        std::vector<Layer> parts;
+        for (size_t p = 0; p < pigmentCount; p++)
+        {
+            float amount = pigmentWater[p][k] + pigmentPaper[p][k];
+            if (amount > 0.0f)
+                parts.push_back({pigments[p], amount});
+        }
+        glm::vec3 color = parts.empty() ? paper : colorFromLayers({layerFromMix(parts)}, paper);
         pixels[k] = Pixel_Color(color);
     }
 
@@ -118,8 +149,11 @@ void WatercolorSim::saveDebugImages(const std::string &folder)
 float WatercolorSim::totalPigment()
 {
     float total = 0.0f;
-    for (int k = 0; k < width * height; k++)
-        total += pigmentWater[k] + pigmentPaper[k];
+    for (size_t p = 0; p < pigmentWater.size(); p++)
+    {
+        for (int k = 0; k < width * height; k++)
+            total += pigmentWater[p][k] + pigmentPaper[p][k];
+    }
     return total;
 }
 
@@ -416,7 +450,11 @@ void WatercolorSim::carryWithFlow(std::vector<float> &amount)
 
 void WatercolorSim::movePigment()
 {
-    carryWithFlow(pigmentWater);
+    for (size_t p = 0; p < pigmentWater.size(); p++)
+    {
+        if (pigmentIsPainted[p])
+            carryWithFlow(pigmentWater[p]);
+    }
 }
 
 void WatercolorSim::moveWaterOnPaper()
@@ -427,11 +465,20 @@ void WatercolorSim::moveWaterOnPaper()
 
 void WatercolorSim::transferPigment()
 {
-    // pigment settles from the water onto the paper, and is lifted back into the water
-    // the three values are those of French Ultramarine in Curtis et al. (1997)
-    const float density = 0.01f;     // how fast pigment settles and is lifted
-    const float staining = 3.1f;     // how much settled pigment resists being lifted
-    const float granulation = 0.91f; // how much more pigment settles in the low parts of the paper
+    for (size_t p = 0; p < pigmentWater.size(); p++)
+    {
+        if (pigmentIsPainted[p])
+            settleAndLift(pigmentWater[p], pigmentPaper[p], simPigments()[p]);
+    }
+}
+
+void WatercolorSim::settleAndLift(std::vector<float> &inWater, std::vector<float> &onPaper,
+                                  const SimPigment &pigment)
+{
+    // pigment settles from the water onto the paper, and is lifted back into the water (Curtis et al. 1997)
+    const float density = pigment.density;
+    const float staining = pigment.staining;
+    const float granulation = pigment.granulation;
 
     for (int k = 0; k < width * height; k++)
     {
@@ -439,16 +486,16 @@ void WatercolorSim::transferPigment()
             continue;
 
         float h = paperHeight[k];
-        float down = pigmentWater[k] * (1.0f - h * granulation) * density;
-        float up = pigmentPaper[k] * (1.0f + (h - 1.0f) * granulation) * density / staining;
+        float down = inWater[k] * (1.0f - h * granulation) * density;
+        float up = onPaper[k] * (1.0f + (h - 1.0f) * granulation) * density / staining;
         // neither layer can hold more than 1
-        if (pigmentPaper[k] + down > 1.0f)
-            down = std::max(0.0f, 1.0f - pigmentPaper[k]);
-        if (pigmentWater[k] + up > 1.0f)
-            up = std::max(0.0f, 1.0f - pigmentWater[k]);
+        if (onPaper[k] + down > 1.0f)
+            down = std::max(0.0f, 1.0f - onPaper[k]);
+        if (inWater[k] + up > 1.0f)
+            up = std::max(0.0f, 1.0f - inWater[k]);
 
-        pigmentPaper[k] += down - up;
-        pigmentWater[k] += up - down;
+        onPaper[k] += down - up;
+        inWater[k] += up - down;
     }
 }
 
@@ -550,8 +597,11 @@ void WatercolorSim::evaporateWater()
         // and the pigment still floating settles on the paper
         wetMask[k] = 0;
         pressure[k] = 0.0f;
-        pigmentPaper[k] += pigmentWater[k];
-        pigmentWater[k] = 0.0f;
+        for (size_t p = 0; p < pigmentWater.size(); p++)
+        {
+            pigmentPaper[p][k] += pigmentWater[p][k];
+            pigmentWater[p][k] = 0.0f;
+        }
     }
 }
 

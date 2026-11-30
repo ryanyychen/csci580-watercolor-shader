@@ -159,9 +159,10 @@ void checkSimulationPlayback()
     require(sim.imagePixels() != initial, "Simulation image never changed");
     require(std::fabs(sim.totalPigment() - mass) < 0.001f * mass,
             "Simulation lost pigment during playback");
-    for (float value : sim.pigmentWater)
-        require(std::isfinite(value) && value >= -1e-6f,
-                "Simulation produced invalid pigment during playback");
+    for (const std::vector<float> &amounts : sim.pigmentWater)
+        for (float value : amounts)
+            require(std::isfinite(value) && value >= -1e-6f,
+                    "Simulation produced invalid pigment during playback");
 }
 
 int main()
