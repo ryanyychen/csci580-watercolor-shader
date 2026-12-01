@@ -73,7 +73,6 @@ env.Append(
         str(deps / "eigen-src"),
         str(deps / "glm-src"),
         str(deps / "tinyobjloader-src"),
-        str(deps / "glfw-src/include"),
         str(deps / "imgui-src"),
         str(deps / "imgui-src/backends"),
         str(assimp_src / "include"),
@@ -81,6 +80,11 @@ env.Append(
         str((build / "generated/include").resolve()),
     ],
 )
+
+# Windows builds the bundled GLFW; Linux/macOS link the system version below.
+# Match headers to that library so ImGui does not enable unavailable GLFW APIs.
+if sys.platform == "win32":
+    env.Append(CPPPATH=[str(deps / "glfw-src/include")])
 
 
 def build_assimp(target, source, env):
